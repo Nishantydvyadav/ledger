@@ -1158,7 +1158,7 @@ def test_strict_rbac_matrix_and_client_filtering(tmp_path):
         assert "ANALYSIS_EXECUTED" in cli_actions
 
 
-def test_forgot_and_reset_password_flow():
+def test_forgot_and_reset_password_flow(monkeypatch):
     from datetime import datetime, timedelta, timezone
     from urllib.parse import parse_qs, urlparse
 
@@ -1167,9 +1167,12 @@ def test_forgot_and_reset_password_flow():
     from sqlalchemy.orm import Session, sessionmaker
 
     from app.api.auth_routes import forgot_password, login_account, reset_password
+    from app.config import settings
     from app.models.db import AuditLog, Base, PasswordResetToken, User
     from app.models.schemas import ForgotPasswordRequest, LoginRequest, ResetPasswordRequest
     from app.services.auth import hash_password
+
+    monkeypatch.setattr(settings, "expose_dev_reset_link", True)
 
     eng = create_engine("sqlite:///:memory:", future=True)
     Base.metadata.create_all(bind=eng)
@@ -2248,4 +2251,62 @@ def test_notifications_2fa_and_export_bundle():
     finally:
         for d in set(created_dirs):
             shutil.rmtree(d, ignore_errors=True)
+
+
+def test_seed_database_creates_accounts_and_linked_demo_audits():
+    import shutil
+    from pathlib import Path
+
+    from sqlalchemy import create_engine, select
+    from sqlalchemy.orm import Session, sessionmaker
+
+    from app.models.db import AuditAccess, Base, Dataset, User
+    from app.services.seed import seed_database
+
+    eng = create_engine("sqlite:///:memory:", future=True)
+    Base.metadata.create_all(bind=eng)
+    LocalSession = sessionmaker(bind=eng, class_=Session)
+
+    created_dirs: list[Path] = []
+    try:
+        with LocalSession() as db:
+            summary1 = seed_database(db, include_demo_audits=True)
+            assert summary1["users_count"] == 2
+            assert summary1["audits_count"] == 4
+            assert summary1["created_demo_audits"] == 4
+            assert summary1["findings_count"] > 0
+
+            for ds_path in db.execute(select(Dataset.file_path)).scalars().all():
+                created_dirs.append(Path(ds_path).parent.parent)
+
+            client_u = db.execute(
+                select(User).where(User.email == "client@meridianglobal.local")
+            ).scalar_one()
+            client_access = db.execute(
+                select(AuditAccess).where(AuditAccess.user_id == client_u.user_id)
+            ).scalars().all()
+            assert len(client_access) == 1
+
+            # Running seed_database a second time must be idempotent
+            summary2 = seed_database(db, include_demo_audits=True)
+            assert summary2["users_count"] == 2
+            assert summary2["audits_count"] == 4
+            assert summary2["created_demo_audits"] == 0
+    finally:
+        for d in set(created_dirs):
+            shutil.rmtree(d, ignore_errors=True)
+
+
+def test_sanitize_postgres_url_encodes_special_chars():
+    from app.config import _sanitize_postgres_url
+
+    raw = "postgresql://postgres:9_#-8ezunQi,+Y@@db.example.supabase.co:5432/postgres"
+    sanitized = _sanitize_postgres_url(raw)
+    assert sanitized == (
+        "postgresql+psycopg2://postgres:9_%23-8ezunQi%2C%2BY%40@db.example.supabase.co:5432/postgres?sslmode=require"
+    )
+    # Already-encoded URL stays idempotent
+    assert _sanitize_postgres_url(sanitized) == sanitized
+
+
 

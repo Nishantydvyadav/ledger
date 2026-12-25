@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from typing import Any, Generator
 import uuid
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, JSON, String, Text, UniqueConstraint, create_engine, text
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, JSON, String, Text, UniqueConstraint, create_engine, inspect, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, relationship, sessionmaker
 
 from app.config import settings
@@ -269,8 +269,23 @@ class Notification(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
 
-connect_args = {"check_same_thread": False} if settings.database_url.startswith("sqlite") else {}
-engine = create_engine(settings.database_url, echo=False, future=True, connect_args=connect_args)
+is_sqlite = settings.database_url.startswith("sqlite")
+if is_sqlite:
+    engine = create_engine(
+        settings.database_url,
+        echo=False,
+        future=True,
+        connect_args={"check_same_thread": False},
+    )
+else:
+    engine = create_engine(
+        settings.database_url,
+        echo=False,
+        future=True,
+        pool_pre_ping=True,
+        pool_recycle=300,
+        connect_args={"connect_timeout": 10},
+    )
 session_maker = sessionmaker(bind=engine, expire_on_commit=False, class_=Session)
 
 
@@ -349,6 +364,26 @@ def init_db() -> None:
                 conn.execute(text("ALTER TABLE audit_logs_new RENAME TO audit_logs"))
                 conn.execute(text("CREATE INDEX IF NOT EXISTS ix_audit_logs_audit_id ON audit_logs (audit_id)"))
                 conn.execute(text("CREATE INDEX IF NOT EXISTS ix_audit_logs_transaction_finding_id ON audit_logs (transaction_finding_id)"))
+    else:
+        inspector = inspect(engine)
+        existing_tables = set(inspector.get_table_names())
+        with engine.begin() as conn:
+            if "audits" in existing_tables:
+                audit_cols = {c["name"] for c in inspector.get_columns("audits")}
+                if "owner_id" not in audit_cols:
+                    conn.execute(text("ALTER TABLE audits ADD COLUMN IF NOT EXISTS owner_id VARCHAR(36)"))
+                if "shared_with_client" not in audit_cols:
+                    conn.execute(text("ALTER TABLE audits ADD COLUMN IF NOT EXISTS shared_with_client BOOLEAN NOT NULL DEFAULT FALSE"))
+                if "lock_status" not in audit_cols:
+                    conn.execute(text("ALTER TABLE audits ADD COLUMN IF NOT EXISTS lock_status VARCHAR(32) NOT NULL DEFAULT 'DRAFT'"))
+            if "users" in existing_tables:
+                user_cols = {c["name"] for c in inspector.get_columns("users")}
+                if "created_by_auditor_id" not in user_cols:
+                    conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS created_by_auditor_id VARCHAR(36)"))
+                if "totp_secret" not in user_cols:
+                    conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_secret VARCHAR(64)"))
+                if "is_2fa_enabled" not in user_cols:
+                    conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS is_2fa_enabled BOOLEAN NOT NULL DEFAULT FALSE"))
 
 
 def get_db() -> Generator[Session, None, None]:

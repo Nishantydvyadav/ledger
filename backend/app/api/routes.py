@@ -96,6 +96,7 @@ from app.services.governance import (
     execute_direct_extraction,
     execute_statistical_sampling,
 )
+from app.services.seed import seed_demo_audits_for_auditor
 from app.services.pivot import execute_dataset_pivot, get_dataset_distinct_values
 from app.services.power_query import (
     apply_calculated_formula,
@@ -215,106 +216,9 @@ def seed_multiple_demo_audits(
 ) -> SeedDemosResponse:
     """Create up to 4 realistic, scenario-diverse demo audits owned exclusively by the current Auditor."""
     requested_count = payload.count if payload is not None else 4
-    existing_rows = db.execute(
-        select(Audit.client_name, Audit.financial_year).where(Audit.owner_id == auditor.user_id)
-    ).all()
-    existing_keys = {(str(r[0]), str(r[1])) for r in existing_rows}
-
-    created_items: list[SeedDemoAuditItem] = []
-    skipped_count = 0
-
-    for preset in DEMO_AUDIT_PRESETS[:requested_count]:
-        client_name = str(preset["client_name"])
-        financial_year = str(preset["financial_year"])
-        if (client_name, financial_year) in existing_keys:
-            skipped_count += 1
-            continue
-
-        audit = Audit(
-            id=str(uuid.uuid4()),
-            name=str(preset["name"]),
-            client_name=client_name,
-            financial_year=financial_year,
-            status="created",
-            owner_id=auditor.user_id,
-            config_json=AuditConfig().model_dump(),
-        )
-        db.add(audit)
-        db.flush()
-        db.add(AuditAccess(audit_id=audit.id, user_id=auditor.user_id, access_level="OWNER"))
-        db.add(
-            AuditLog(
-                audit_id=audit.id,
-                action="AUDIT_CREATED",
-                actor=auditor.email,
-                details_json={
-                    "name": audit.name,
-                    "client_name": audit.client_name,
-                    "financial_year": audit.financial_year,
-                    "preset": preset["key"],
-                },
-            )
-        )
-        db.commit()
-
-        preset_key = str(preset["key"])
-        demo_files = generate_preset_demo_csv_bytes(preset_key)
-        _ingest_dataset_bytes(
-            db, audit, "transactions", f"{preset_key}_transactions.csv", demo_files["transactions.csv"], auto_confirm=True
-        )
-        _ingest_dataset_bytes(
-            db, audit, "purchase_orders", f"{preset_key}_purchase_orders.csv", demo_files["purchase_orders.csv"], auto_confirm=True
-        )
-        _ingest_dataset_bytes(
-            db, audit, "grns", f"{preset_key}_grns.csv", demo_files["grns.csv"], auto_confirm=True
-        )
-
-        summary = run_audit_analysis(db, audit, actor=auditor.email)
-
-        top_finding = db.execute(
-            select(TransactionFinding)
-            .where(TransactionFinding.audit_id == audit.id)
-            .order_by(desc(TransactionFinding.risk_score))
-            .limit(1)
-        ).scalar_one_or_none()
-        if top_finding is not None:
-            top_finding.investigation_status = "In Review"
-            top_finding.auditor_notes = f"Initial substantive triage opened for {client_name} ({preset_key})."
-            db.add(
-                AuditLog(
-                    audit_id=audit.id,
-                    transaction_finding_id=top_finding.id,
-                    action="EXCEPTION_TRIAGED",
-                    actor=auditor.email,
-                    details_json={
-                        "transaction_id": top_finding.transaction_id,
-                        "status": "In Review",
-                        "risk_score": top_finding.risk_score,
-                    },
-                )
-            )
-            db.commit()
-
-        existing_keys.add((client_name, financial_year))
-        created_items.append(
-            SeedDemoAuditItem(
-                audit_id=audit.id,
-                name=audit.name,
-                client_name=audit.client_name,
-                financial_year=audit.financial_year,
-                row_count=int(summary.get("total_audited", 0)),
-                exception_count=int(summary.get("exception_count", 0)),
-            )
-        )
-
-    if created_items:
-        msg = (
-            f"Created {len(created_items)} demo audit{'s' if len(created_items) != 1 else ''} "
-            "ready to inspect or assign to clients."
-        )
-    else:
-        msg = "All 4 preset demo audits already exist in your workspace."
-
+    created_items, skipped_count, msg = seed_demo_audits_for_auditor(
+        db, auditor, count=requested_count, attach_demo_client=False
+    )
     return SeedDemosResponse(created=created_items, skipped_count=skipped_count, message=msg)
 
 
@@ -945,106 +849,9 @@ def seed_multiple_demo_audits(
 ) -> SeedDemosResponse:
     """Create up to 4 realistic, scenario-diverse demo audits owned exclusively by the current Auditor."""
     requested_count = payload.count if payload is not None else 4
-    existing_rows = db.execute(
-        select(Audit.client_name, Audit.financial_year).where(Audit.owner_id == auditor.user_id)
-    ).all()
-    existing_keys = {(str(r[0]), str(r[1])) for r in existing_rows}
-
-    created_items: list[SeedDemoAuditItem] = []
-    skipped_count = 0
-
-    for preset in DEMO_AUDIT_PRESETS[:requested_count]:
-        client_name = str(preset["client_name"])
-        financial_year = str(preset["financial_year"])
-        if (client_name, financial_year) in existing_keys:
-            skipped_count += 1
-            continue
-
-        audit = Audit(
-            id=str(uuid.uuid4()),
-            name=str(preset["name"]),
-            client_name=client_name,
-            financial_year=financial_year,
-            status="created",
-            owner_id=auditor.user_id,
-            config_json=AuditConfig().model_dump(),
-        )
-        db.add(audit)
-        db.flush()
-        db.add(AuditAccess(audit_id=audit.id, user_id=auditor.user_id, access_level="OWNER"))
-        db.add(
-            AuditLog(
-                audit_id=audit.id,
-                action="AUDIT_CREATED",
-                actor=auditor.email,
-                details_json={
-                    "name": audit.name,
-                    "client_name": audit.client_name,
-                    "financial_year": audit.financial_year,
-                    "preset": preset["key"],
-                },
-            )
-        )
-        db.commit()
-
-        preset_key = str(preset["key"])
-        demo_files = generate_preset_demo_csv_bytes(preset_key)
-        _ingest_dataset_bytes(
-            db, audit, "transactions", f"{preset_key}_transactions.csv", demo_files["transactions.csv"], auto_confirm=True
-        )
-        _ingest_dataset_bytes(
-            db, audit, "purchase_orders", f"{preset_key}_purchase_orders.csv", demo_files["purchase_orders.csv"], auto_confirm=True
-        )
-        _ingest_dataset_bytes(
-            db, audit, "grns", f"{preset_key}_grns.csv", demo_files["grns.csv"], auto_confirm=True
-        )
-
-        summary = run_audit_analysis(db, audit, actor=auditor.email)
-
-        top_finding = db.execute(
-            select(TransactionFinding)
-            .where(TransactionFinding.audit_id == audit.id)
-            .order_by(desc(TransactionFinding.risk_score))
-            .limit(1)
-        ).scalar_one_or_none()
-        if top_finding is not None:
-            top_finding.investigation_status = "In Review"
-            top_finding.auditor_notes = f"Initial substantive triage opened for {client_name} ({preset_key})."
-            db.add(
-                AuditLog(
-                    audit_id=audit.id,
-                    transaction_finding_id=top_finding.id,
-                    action="EXCEPTION_TRIAGED",
-                    actor=auditor.email,
-                    details_json={
-                        "transaction_id": top_finding.transaction_id,
-                        "status": "In Review",
-                        "risk_score": top_finding.risk_score,
-                    },
-                )
-            )
-            db.commit()
-
-        existing_keys.add((client_name, financial_year))
-        created_items.append(
-            SeedDemoAuditItem(
-                audit_id=audit.id,
-                name=audit.name,
-                client_name=audit.client_name,
-                financial_year=audit.financial_year,
-                row_count=int(summary.get("total_audited", 0)),
-                exception_count=int(summary.get("exception_count", 0)),
-            )
-        )
-
-    if created_items:
-        msg = (
-            f"Created {len(created_items)} demo audit{'s' if len(created_items) != 1 else ''} "
-            "ready to inspect or assign to clients."
-        )
-    else:
-        msg = "All 4 preset demo audits already exist in your workspace."
-
+    created_items, skipped_count, msg = seed_demo_audits_for_auditor(
+        db, auditor, count=requested_count, attach_demo_client=False
+    )
     return SeedDemosResponse(created=created_items, skipped_count=skipped_count, message=msg)
 
 

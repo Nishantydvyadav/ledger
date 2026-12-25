@@ -3,6 +3,7 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 import logging
 from pathlib import Path
+import threading
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -12,16 +13,31 @@ from app.api.auth_routes import auth_router
 from app.api.client_routes import client_router
 from app.api.routes import router
 from app.config import settings
-from app.models.db import init_db, session_maker
-from app.services.auth import seed_demo_auth_accounts
+from app.models.db import engine, init_db, session_maker
 from app.services.demo_generator import write_sample_data_files
+from app.services.seed import seed_database
+
+
+_INIT_LOCK = threading.Lock()
+_DB_READY = False
+
+
+def ensure_db_ready() -> None:
+    global _DB_READY
+    if _DB_READY:
+        return
+    with _INIT_LOCK:
+        if _DB_READY:
+            return
+        init_db()
+        with session_maker() as db:
+            seed_database(db, include_demo_audits=True)
+        _DB_READY = True
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    init_db()
-    with session_maker() as db:
-        seed_demo_auth_accounts(db)
+    ensure_db_ready()
     sample_dir = Path(__file__).resolve().parent.parent.parent / "sample_data"
     try:
         if not (sample_dir / "transactions.csv").exists():
@@ -47,6 +63,14 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+@app.middleware("http")
+async def _ensure_initialized_middleware(request: Request, call_next):
+    # Serverless safety net in case a runtime handles a request before lifespan runs
+    ensure_db_ready()
+    return await call_next(request)
+
+
 app.include_router(auth_router)
 app.include_router(client_router)
 app.include_router(router)
@@ -54,7 +78,22 @@ app.include_router(router)
 
 @app.get("/")
 async def root_status() -> dict[str, str]:
-    return {"status": "ok", "service": f"{settings.app_name} API", "version": settings.app_version}
+    return {
+        "status": "ok",
+        "service": f"{settings.app_name} API",
+        "version": settings.app_version,
+        "database": engine.dialect.name,
+    }
+
+
+@app.get("/api/v1/health")
+async def health_check() -> dict[str, str]:
+    return {
+        "status": "ok",
+        "service": f"{settings.app_name} API",
+        "version": settings.app_version,
+        "database": engine.dialect.name,
+    }
 
 
 @app.exception_handler(Exception)

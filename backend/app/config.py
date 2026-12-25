@@ -2,6 +2,7 @@ import json
 import os
 from pathlib import Path
 import tempfile
+from urllib.parse import quote, unquote
 
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -11,6 +12,41 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 IS_VERCEL = bool(os.environ.get("VERCEL") or os.environ.get("VERCEL_ENV"))
 _TMP_DATA_DIR = Path(tempfile.gettempdir()) / "ledgerpulse_data"
 _DEFAULT_DATA_DIR = _TMP_DATA_DIR if IS_VERCEL else (BASE_DIR / "data")
+
+
+def _sanitize_postgres_url(url: str) -> str:
+    """Normalize postgres scheme (+psycopg2 for SQLAlchemy 2.1+), encode special chars in passwords, and ensure SSL."""
+    cleaned = url.strip()
+    if cleaned.startswith("postgres://"):
+        cleaned = "postgresql+psycopg2://" + cleaned[len("postgres://") :]
+    elif cleaned.startswith("postgresql://"):
+        cleaned = "postgresql+psycopg2://" + cleaned[len("postgresql://") :]
+    if not cleaned.startswith("postgresql") or "://" not in cleaned:
+        return cleaned
+
+    scheme, rest = cleaned.split("://", 1)
+    if "@" not in rest:
+        return cleaned
+
+    # rsplit on '@' handles unencoded '@' characters inside the password itself
+    userinfo, host_and_path = rest.rsplit("@", 1)
+    if ":" in userinfo:
+        user, raw_pass = userinfo.split(":", 1)
+        # Re-encode only if raw_pass contains reserved/unencoded URL chars (like @, #, +, ,, ?)
+        if any(ch in raw_pass for ch in "@#+,?/: ") or unquote(raw_pass) == raw_pass:
+            encoded_pass = quote(unquote(raw_pass), safe="")
+        else:
+            encoded_pass = raw_pass
+        userinfo = f"{user}:{encoded_pass}"
+
+    result = f"{scheme}://{userinfo}@{host_and_path}"
+    if (
+        ("supabase.co" in host_and_path or "supabase.com" in host_and_path or "neon.tech" in host_and_path)
+        and "sslmode=" not in host_and_path
+    ):
+        sep = "&" if "?" in result else "?"
+        result = f"{result}{sep}sslmode=require"
+    return result
 
 
 class Settings(BaseSettings):
@@ -57,9 +93,20 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _normalize_serverless_settings(self) -> "Settings":
-        # Normalize legacy Heroku/Neon postgres:// scheme for SQLAlchemy 2.0
-        if self.database_url.startswith("postgres://"):
-            self.database_url = "postgresql://" + self.database_url[len("postgres://") :]
+        # Support Vercel Storage / Neon integration env vars when DATABASE_URL is not explicitly set
+        default_sqlite = f"sqlite:///{(_DEFAULT_DATA_DIR / 'ledgerpulse.db').as_posix()}"
+        if not (self.database_url or "").strip():
+            self.database_url = default_sqlite
+
+        if self.database_url == default_sqlite:
+            for env_key in ("DATABASE_URL", "POSTGRES_URL", "POSTGRES_PRISMA_URL", "NEON_DATABASE_URL"):
+                cand = (os.environ.get(env_key) or "").strip()
+                if cand:
+                    self.database_url = cand
+                    break
+
+        # Normalize postgres:// scheme, safely encode password characters, and ensure SSL on managed Postgres
+        self.database_url = _sanitize_postgres_url(self.database_url)
 
         # Ensure writable paths on read-only Vercel serverless filesystem
         if self.is_vercel:

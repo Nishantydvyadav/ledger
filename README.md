@@ -51,7 +51,13 @@ python -m venv backend\.venv
 backend\.venv\Scripts\python.exe -m pip install -r backend\requirements-dev.txt
 ```
 
-Optional environment configuration: copy `backend\.env.example` to `backend\.env` to configure `JWT_SECRET_KEY`, `OPENAI_API_KEY`, or SMTP settings for password reset emails.
+Optional environment configuration: copy `backend\.env.example` to `backend\.env` to configure `DATABASE_URL` (PostgreSQL recommended in production, SQLite fallback locally), `JWT_SECRET_KEY`, `OPENAI_API_KEY`, or SMTP settings for password reset emails.
+
+Initialize & seed the database explicitly (optional — also runs automatically on first boot):
+```powershell
+Set-Location backend
+.\.venv\Scripts\python.exe -m app.seed
+```
 
 Start the backend server:
 ```powershell
