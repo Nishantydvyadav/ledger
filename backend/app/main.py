@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 import logging
 from pathlib import Path
 import threading
+from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -20,19 +21,26 @@ from app.services.seed import seed_database
 
 _INIT_LOCK = threading.Lock()
 _DB_READY = False
+_DB_INIT_ERROR: str | None = None
 
 
-def ensure_db_ready() -> None:
-    global _DB_READY
+def ensure_db_ready() -> tuple[bool, str | None]:
+    global _DB_READY, _DB_INIT_ERROR
     if _DB_READY:
-        return
+        return True, None
     with _INIT_LOCK:
         if _DB_READY:
-            return
-        init_db()
-        with session_maker() as db:
-            seed_database(db, include_demo_audits=True)
-        _DB_READY = True
+            return True, None
+        try:
+            init_db()
+            with session_maker() as db:
+                seed_database(db, include_demo_audits=True)
+            _DB_READY = True
+            _DB_INIT_ERROR = None
+        except Exception as exc:
+            _DB_INIT_ERROR = f"{type(exc).__name__}: {exc}"
+            logging.getLogger("ledgerpulse").exception("Database initialization failed")
+        return _DB_READY, _DB_INIT_ERROR
 
 
 @asynccontextmanager
@@ -66,8 +74,14 @@ app.add_middleware(
 
 @app.middleware("http")
 async def _ensure_initialized_middleware(request: Request, call_next):
-    # Serverless safety net in case a runtime handles a request before lifespan runs
-    ensure_db_ready()
+    # Allow CORS preflight and health probes through without crashing on cold-start DB errors
+    if request.method != "OPTIONS" and request.url.path not in {"/", "/api/v1/health"}:
+        ok, err = ensure_db_ready()
+        if not ok:
+            return JSONResponse(
+                status_code=503,
+                content={"detail": f"Database connection unavailable: {err}"},
+            )
     return await call_next(request)
 
 
@@ -77,22 +91,14 @@ app.include_router(router)
 
 
 @app.get("/")
-async def root_status() -> dict[str, str]:
+async def root_status() -> dict[str, Any]:
     return {
         "status": "ok",
         "service": f"{settings.app_name} API",
         "version": settings.app_version,
         "database": engine.dialect.name,
-    }
-
-
-@app.get("/api/v1/health")
-async def health_check() -> dict[str, str]:
-    return {
-        "status": "ok",
-        "service": f"{settings.app_name} API",
-        "version": settings.app_version,
-        "database": engine.dialect.name,
+        "db_ready": _DB_READY,
+        "db_error": _DB_INIT_ERROR,
     }
 
 

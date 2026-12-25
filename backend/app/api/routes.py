@@ -8,7 +8,7 @@ import uuid
 
 from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Query, Response, UploadFile
 from fastapi.responses import FileResponse
-from sqlalchemy import Float as SAFloat, Text as SAText, asc, cast, desc, delete, func, literal, or_, select
+from sqlalchemy import Float as SAFloat, Text as SAText, asc, cast, desc, delete, func, literal, or_, select, text
 from sqlalchemy.orm import Session, selectinload
 
 from app.models.db import (
@@ -23,6 +23,7 @@ from app.models.db import (
     PbcRequest,
     TransactionFinding,
     User,
+    engine,
     get_db,
 )
 from app.models.schemas import (
@@ -129,8 +130,22 @@ router = APIRouter(prefix="/api/v1", tags=["LedgerPulse"])
 
 
 @router.get("/health")
-async def health_check() -> dict[str, str]:
-    return {"status": "ok", "service": "LedgerPulse CAATs Engine"}
+async def health_check() -> dict[str, Any]:
+    db_ok = False
+    db_error: str | None = None
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+        db_ok = True
+    except Exception as exc:
+        db_error = f"{type(exc).__name__}: {exc}"
+    return {
+        "status": "ok",
+        "service": "LedgerPulse CAATs Engine",
+        "database": engine.dialect.name,
+        "db_connected": db_ok,
+        "db_error": db_error,
+    }
 
 
 def _serialize_audit_for_user(audit: Audit, user: User) -> AuditResponse:
