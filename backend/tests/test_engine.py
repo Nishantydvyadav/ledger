@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 
 import duckdb
-import polars as pl
+import pandas as pd
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -30,7 +30,7 @@ def test_ingestion_sha256_and_automapping():
     assert len(sha) == 64
 
     df, encoding = load_dataframe_from_bytes("transactions.csv", tx_bytes)
-    assert df.height > 50
+    assert len(df) > 50
     assert encoding in {"utf-8", "ascii"}
 
     inferred = infer_column_mapping(df, dataset_type="transactions")
@@ -41,7 +41,7 @@ def test_ingestion_sha256_and_automapping():
     assert inferred["grn_reference"]["source_column"] == "grn_reference"
 
     diag = run_preflight_diagnostics(df, encoding, inferred, "transactions")
-    assert diag["row_count"] == df.height
+    assert diag["row_count"] == len(df)
     assert diag["null_primary_keys"] == 0
 
 
@@ -142,8 +142,8 @@ def test_multi_file_concatenation_and_duplicate_across_files():
     m2 = {k: v["source_column"] for k, v in infer_column_mapping(df2, "transactions").items()}
 
     n1, _ = build_normalized_dataframe(df1, m1, row_offset=0)
-    n2, _ = build_normalized_dataframe(df2, m2, row_offset=n1.height)
-    combined = pl.concat([n1, n2], how="vertical")
+    n2, _ = build_normalized_dataframe(df2, m2, row_offset=len(n1))
+    combined = pd.concat([n1, n2], ignore_index=True)
 
     conn = duckdb.connect(":memory:")
     register_norm_table(conn, "tx_norm", combined)
@@ -695,7 +695,7 @@ def test_what_if_simulator_and_excel_working_paper(tmp_path):
                 source_file_path=str(fpath),
                 sha256_hash=compute_sha256(raw),
                 file_size_bytes=len(raw),
-                row_count=df.height,
+                row_count=len(df),
                 diagnostics_json=diag,
                 inferred_mapping_json=inferred,
                 confirmed_mapping_json={k: v.get("source_column") for k, v in inferred.items()},

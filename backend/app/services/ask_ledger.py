@@ -7,7 +7,6 @@ from typing import Any
 import duckdb
 from openai import AsyncOpenAI
 import pandas as pd
-import polars as pl
 
 from app.config import settings
 from app.models.db import Dataset
@@ -87,7 +86,7 @@ def _build_ask_dataframe(dataset: Dataset) -> tuple[pd.DataFrame, list[dict[str,
         k: v.get("source_column") for k, v in (dataset.inferred_mapping_json or {}).items()
     }
     norm_df, _ = build_normalized_dataframe(df_raw, mapping, default_id_prefix="TX")
-    pdf = pd.DataFrame(norm_df.to_dict(as_series=False))
+    pdf = norm_df.copy()
     if "tx_date_str" in pdf.columns and "tx_date" not in pdf.columns:
         pdf = pdf.rename(columns={"tx_date_str": "tx_date"})
     if "tx_timestamp" in pdf.columns:
@@ -99,10 +98,10 @@ def _build_ask_dataframe(dataset: Dataset) -> tuple[pd.DataFrame, list[dict[str,
         safe = _sanitize_col_name(raw_col)
         if safe not in existing_cols and safe not in {"tx_date", "tx_timestamp"}:
             series = df_raw[raw_col]
-            if series.dtype in (pl.Int8, pl.Int16, pl.Int32, pl.Int64, pl.Float32, pl.Float64):
-                pdf[safe] = series.to_list()
+            if pd.api.types.is_numeric_dtype(series) and not pd.api.types.is_bool_dtype(series):
+                pdf[safe] = series.tolist()
             else:
-                pdf[safe] = series.cast(pl.Utf8, strict=False).to_list()
+                pdf[safe] = [None if pd.isna(v) else str(v) for v in series.tolist()]
             existing_cols.add(safe)
 
     return pdf, _describe_schema_only(pdf)

@@ -542,7 +542,7 @@ def _ingest_dataset_bytes(
         target_ds.transform_pipeline = []
         target_ds.sha256_hash = sha256_hex
         target_ds.file_size_bytes = len(content)
-        target_ds.row_count = df.height
+        target_ds.row_count = int(len(df))
         target_ds.diagnostics_json = diagnostics
         target_ds.inferred_mapping_json = inferred
         target_ds.confirmed_mapping_json = confirmed_map
@@ -557,7 +557,7 @@ def _ingest_dataset_bytes(
             "old_sha256_hash": old_sha,
             "filename": filename,
             "sha256_hash": sha256_hex,
-            "row_count": df.height,
+            "row_count": int(len(df)),
         }
     else:
         ds = Dataset(
@@ -569,7 +569,7 @@ def _ingest_dataset_bytes(
             source_file_path=str(dest_path),
             sha256_hash=sha256_hex,
             file_size_bytes=len(content),
-            row_count=df.height,
+            row_count=int(len(df)),
             diagnostics_json=diagnostics,
             inferred_mapping_json=inferred,
             confirmed_mapping_json=confirmed_map,
@@ -582,7 +582,7 @@ def _ingest_dataset_bytes(
             "dataset_type": dataset_type,
             "filename": filename,
             "sha256_hash": sha256_hex,
-            "row_count": df.height,
+            "row_count": int(len(df)),
         }
 
     # Invalidate stale findings/summary whenever source evidence changes
@@ -769,7 +769,7 @@ def preview_dataset(
     columns = list(df.columns)
     all_dicts = [
         {k: _json_safe_value(v) for k, v in row.items()}
-        for row in df.head(5000).to_dicts()
+        for row in df.head(5000).to_dict(orient="records")
     ]
 
     if search and search.strip():
@@ -788,10 +788,10 @@ def preview_dataset(
         if start < len(all_dicts):
             page_rows = all_dicts[start : start + page_size]
         else:
-            sliced = df.slice(start, page_size)
+            sliced = df.iloc[start : start + page_size]
             page_rows = [
                 {k: _json_safe_value(v) for k, v in row.items()}
-                for row in sliced.to_dicts()
+                for row in sliced.to_dict(orient="records")
             ]
 
     return {

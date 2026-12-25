@@ -5,7 +5,7 @@ import time
 from typing import Any
 
 import duckdb
-import polars as pl
+import pandas as pd
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -25,7 +25,7 @@ from app.services.analyzer import _load_category_dataframe, compute_severity
 from app.services.normalizer import register_norm_table
 
 
-_SIM_DF_CACHE: OrderedDict[str, tuple[tuple[tuple[str, str], ...], pl.DataFrame, pl.DataFrame | None, pl.DataFrame | None]] = OrderedDict()
+_SIM_DF_CACHE: OrderedDict[str, tuple[tuple[tuple[str, str], ...], pd.DataFrame, pd.DataFrame | None, pd.DataFrame | None]] = OrderedDict()
 _MAX_CACHE_ENTRIES = 8
 
 
@@ -34,7 +34,7 @@ def _get_cached_frames(
     tx_datasets: list[Dataset],
     po_datasets: list[Dataset],
     grn_datasets: list[Dataset],
-) -> tuple[pl.DataFrame, pl.DataFrame | None, pl.DataFrame | None]:
+) -> tuple[pd.DataFrame, pd.DataFrame | None, pd.DataFrame | None]:
     sig = tuple(
         (d.id, f"{d.sha256_hash}:{d.mapping_confirmed}")
         for d in [*tx_datasets, *po_datasets, *grn_datasets]
@@ -45,15 +45,15 @@ def _get_cached_frames(
         return cached[1], cached[2], cached[3]
 
     tx_norm_df, _, _ = _load_category_dataframe(tx_datasets, default_id_prefix="TX")
-    po_norm_df: pl.DataFrame | None = None
+    po_norm_df: pd.DataFrame | None = None
     if po_datasets:
         po_df, _, _ = _load_category_dataframe(po_datasets, default_id_prefix="PO")
-        if po_df.height > 0:
+        if len(po_df) > 0:
             po_norm_df = po_df
-    grn_norm_df: pl.DataFrame | None = None
+    grn_norm_df: pd.DataFrame | None = None
     if grn_datasets:
         grn_df, _, _ = _load_category_dataframe(grn_datasets, default_id_prefix="GRN")
-        if grn_df.height > 0:
+        if len(grn_df) > 0:
             grn_norm_df = grn_df
 
     _SIM_DF_CACHE[audit_id] = (sig, tx_norm_df, po_norm_df, grn_norm_df)
@@ -206,12 +206,12 @@ def simulate_audit_thresholds(
     tx_norm_df, po_norm_df, grn_norm_df = _get_cached_frames(
         audit.id, tx_datasets, po_datasets, grn_datasets
     )
-    if tx_norm_df.height == 0:
+    if len(tx_norm_df) == 0:
         raise ValueError("Uploaded transactions/invoices dataset(s) contain 0 rows.")
 
     tx_amounts = {
         int(idx): float(amt or 0.0)
-        for idx, amt in zip(tx_norm_df["row_index"].to_list(), tx_norm_df["amount"].to_list())
+        for idx, amt in zip(tx_norm_df["row_index"].tolist(), tx_norm_df["amount"].tolist())
     }
 
     base_params = {**AuditConfig().model_dump(), **(audit.config_json or {})}

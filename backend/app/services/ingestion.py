@@ -12,7 +12,6 @@ from typing import Any
 
 import chardet
 import pandas as pd
-import polars as pl
 
 from app.config import settings
 from app.models.schemas import CANONICAL_FIELDS
@@ -99,25 +98,19 @@ def detect_encoding(raw_bytes: bytes) -> str:
     return encoding
 
 
-def load_dataframe_from_bytes(filename: str, content: bytes) -> tuple[pl.DataFrame, str]:
+def load_dataframe_from_bytes(filename: str, content: bytes) -> tuple[pd.DataFrame, str]:
     ext = Path(filename).suffix.lower()
     if ext == ".csv" or ext == ".txt":
         encoding = detect_encoding(content)
         text = content.decode(encoding, errors="replace")
-        df = pl.read_csv(
-            io.StringIO(text),
-            infer_schema_length=1000,
-            ignore_errors=True,
-            try_parse_dates=False,
-        )
+        df = pd.read_csv(io.StringIO(text), low_memory=False, on_bad_lines="skip")
         return df, encoding
     if ext in {".xlsx", ".xls"}:
         pdf = pd.read_excel(io.BytesIO(content), engine="openpyxl" if ext == ".xlsx" else None)
         for col in pdf.columns:
             if pd.api.types.is_datetime64_any_dtype(pdf[col]):
                 pdf[col] = pdf[col].dt.strftime("%Y-%m-%d %H:%M:%S").fillna("")
-        df = pl.from_pandas(pdf)
-        return df, "binary/xlsx"
+        return pdf, "binary/xlsx"
     if ext == ".json":
         encoding = detect_encoding(content)
         text = content.decode(encoding, errors="replace")
@@ -132,12 +125,11 @@ def load_dataframe_from_bytes(filename: str, content: bytes) -> tuple[pl.DataFra
         if not isinstance(parsed, list):
             raise ValueError("JSON upload must contain an array of records or a wrapper object with a list.")
         pdf = pd.DataFrame(parsed)
-        df = pl.from_pandas(pdf)
-        return df, encoding
+        return pdf, encoding
     raise ValueError(f"Unsupported file format '{ext}'. Supported formats: CSV, XLSX, JSON.")
 
 
-def load_dataframe_from_path(file_path: str | Path) -> pl.DataFrame:
+def load_dataframe_from_path(file_path: str | Path) -> pd.DataFrame:
     path = Path(file_path)
     content = path.read_bytes()
     df, _ = load_dataframe_from_bytes(path.name, content)
@@ -148,7 +140,7 @@ def _normalize_col_name(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", name.strip().lower()).strip("_")
 
 
-def _score_column_match(canonical: str, source_col: str, series: pl.Series) -> float:
+def _score_column_match(canonical: str, source_col: str, series: pd.Series) -> float:
     norm = _normalize_col_name(source_col)
     aliases = FIELD_ALIASES.get(canonical, [canonical])
 
@@ -164,9 +156,9 @@ def _score_column_match(canonical: str, source_col: str, series: pl.Series) -> f
         base = min(0.82, best_sim + token_bonus)
 
     # Value-type heuristics
-    non_null = series.drop_nulls().head(50)
+    non_null = series.dropna().head(50)
     if len(non_null) > 0:
-        sample_strs = [str(v).strip() for v in non_null.to_list() if str(v).strip() != ""]
+        sample_strs = [str(v).strip() for v in non_null.tolist() if str(v).strip() != ""]
         if canonical in {"amount", "unit_price", "quantity"} and sample_strs:
             numeric_hits = sum(
                 1 for s in sample_strs if re.match(r"^-?[\$€£,]?\d+(\.\d+)?$", s.replace(",", ""))
@@ -189,7 +181,7 @@ def _score_column_match(canonical: str, source_col: str, series: pl.Series) -> f
     return max(0.0, min(1.0, round(base, 3)))
 
 
-def infer_column_mapping(df: pl.DataFrame, dataset_type: str = "transactions") -> dict[str, dict[str, Any]]:
+def infer_column_mapping(df: pd.DataFrame, dataset_type: str = "transactions") -> dict[str, dict[str, Any]]:
     columns = list(df.columns)
     candidates: list[tuple[float, str, str]] = []
 
@@ -232,23 +224,28 @@ def infer_column_mapping(df: pl.DataFrame, dataset_type: str = "transactions") -
 
 
 def _json_safe_value(val: Any) -> Any:
-    if val is None:
+    if val is None or val is pd.NA:
         return None
     if isinstance(val, (str, int, float, bool)):
         if isinstance(val, float) and (val != val):  # NaN
             return None
         return val
+    try:
+        if pd.isna(val):
+            return None
+    except (TypeError, ValueError):
+        pass
     return str(val)
 
 
 def run_preflight_diagnostics(
-    df: pl.DataFrame,
+    df: pd.DataFrame,
     encoding: str,
     inferred_mapping: dict[str, dict[str, Any]],
     dataset_type: str = "transactions",
 ) -> dict[str, Any]:
-    row_count = df.height
-    column_count = df.width
+    row_count = int(len(df))
+    column_count = int(df.shape[1])
     columns = list(df.columns)
 
     # Identify primary key column for null check
@@ -265,14 +262,14 @@ def run_preflight_diagnostics(
     null_primary_keys = 0
     if pk_col and pk_col in df.columns:
         s = df[pk_col]
-        null_primary_keys = int(s.null_count() + (s.cast(pl.Utf8).str.strip_chars() == "").sum())
+        null_primary_keys = int(s.isna().sum() + (s.dropna().astype(str).str.strip() == "").sum())
 
-    duplicate_rows = int(df.is_duplicated().sum()) if row_count > 0 else 0
+    duplicate_rows = int(df.duplicated().sum()) if row_count > 0 else 0
 
     date_formats: set[str] = set()
     date_col = inferred_mapping.get("date", {}).get("source_column")
     if date_col and date_col in df.columns:
-        sample_dates = df[date_col].drop_nulls().head(1000).to_list()
+        sample_dates = df[date_col].dropna().head(1000).tolist()
         for raw in sample_dates:
             text = str(raw).strip()
             if not text:
@@ -288,7 +285,7 @@ def run_preflight_diagnostics(
 
     sample_rows = [
         {k: _json_safe_value(v) for k, v in row.items()}
-        for row in df.head(8).to_dicts()
+        for row in df.head(8).to_dict(orient="records")
     ]
 
     return {

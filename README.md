@@ -48,7 +48,7 @@ LedgerPulse is a full-stack Computer-Assisted Audit Techniques (CAATs), Three-Wa
 ### 1. Backend Setup (FastAPI + DuckDB)
 ```powershell
 python -m venv backend\.venv
-backend\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+backend\.venv\Scripts\python.exe -m pip install -r backend\requirements-dev.txt
 ```
 
 Optional environment configuration: copy `backend\.env.example` to `backend\.env` to configure `JWT_SECRET_KEY`, `OPENAI_API_KEY`, or SMTP settings for password reset emails.

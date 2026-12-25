@@ -6,7 +6,6 @@ from typing import Any
 
 import duckdb
 import pandas as pd
-import polars as pl
 
 
 _TIME_RE = re.compile(r"\d{1,2}:\d{2}")
@@ -104,13 +103,13 @@ def _json_safe_dict(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def build_normalized_dataframe(
-    df: pl.DataFrame,
+    df: pd.DataFrame,
     mapping: dict[str, str | None],
     default_id_prefix: str = "TX",
     row_offset: int = 0,
-) -> tuple[pl.DataFrame, list[dict[str, Any]]]:
-    """Convert raw Polars DataFrame + confirmed column mapping into canonical typed columns."""
-    raw_dicts = [_json_safe_dict(r) for r in df.to_dicts()]
+) -> tuple[pd.DataFrame, list[dict[str, Any]]]:
+    """Convert raw Pandas DataFrame + confirmed column mapping into canonical typed columns."""
+    raw_dicts = [_json_safe_dict(r) for r in df.to_dict(orient="records")]
 
     def get_val(row: dict[str, Any], field: str) -> Any:
         col = mapping.get(field)
@@ -160,31 +159,40 @@ def build_normalized_dataframe(
             }
         )
 
-    schema = {
-        "row_index": pl.Int64,
-        "transaction_id": pl.Utf8,
-        "tx_date_str": pl.Utf8,
-        "tx_timestamp": pl.Datetime("us"),
-        "has_time": pl.Boolean,
-        "amount": pl.Float64,
-        "vendor_id": pl.Utf8,
-        "vendor_name": pl.Utf8,
-        "norm_vendor": pl.Utf8,
-        "invoice_no": pl.Utf8,
-        "norm_invoice_no": pl.Utf8,
-        "po_reference": pl.Utf8,
-        "norm_po_ref": pl.Utf8,
-        "grn_reference": pl.Utf8,
-        "norm_grn_ref": pl.Utf8,
-        "unit_price": pl.Float64,
-        "quantity": pl.Float64,
-    }
-    norm_df = pl.DataFrame(records, schema=schema) if records else pl.DataFrame(schema=schema)
+    norm_cols = [
+        "row_index",
+        "transaction_id",
+        "tx_date_str",
+        "tx_timestamp",
+        "has_time",
+        "amount",
+        "vendor_id",
+        "vendor_name",
+        "norm_vendor",
+        "invoice_no",
+        "norm_invoice_no",
+        "po_reference",
+        "norm_po_ref",
+        "grn_reference",
+        "norm_grn_ref",
+        "unit_price",
+        "quantity",
+    ]
+    norm_df = pd.DataFrame(records, columns=norm_cols) if records else pd.DataFrame(columns=norm_cols)
+    if not norm_df.empty:
+        norm_df["row_index"] = pd.to_numeric(norm_df["row_index"], errors="coerce").fillna(0).astype("int64")
+        norm_df["tx_timestamp"] = pd.to_datetime(norm_df["tx_timestamp"], errors="coerce")
+        norm_df["has_time"] = norm_df["has_time"].astype(bool)
+        norm_df["amount"] = pd.to_numeric(norm_df["amount"], errors="coerce").fillna(0.0).astype("float64")
+        norm_df["unit_price"] = pd.to_numeric(norm_df["unit_price"], errors="coerce").astype("float64")
+        norm_df["quantity"] = pd.to_numeric(norm_df["quantity"], errors="coerce").astype("float64")
     return norm_df, raw_dicts
 
 
-def register_norm_table(conn: duckdb.DuckDBPyConnection, table_name: str, norm_df: pl.DataFrame) -> None:
-    pdf = pd.DataFrame(norm_df.to_dict(as_series=False))
+def register_norm_table(conn: duckdb.DuckDBPyConnection, table_name: str, norm_df: pd.DataFrame) -> None:
+    pdf = norm_df.copy()
+    if "tx_timestamp" in pdf.columns:
+        pdf["tx_timestamp"] = pd.to_datetime(pdf["tx_timestamp"], errors="coerce")
     conn.register(f"_{table_name}_src", pdf)
     conn.execute(
         f"""

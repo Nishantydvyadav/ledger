@@ -7,8 +7,6 @@ import re
 from typing import Any
 
 import numpy as np
-from sklearn.ensemble import IsolationForest
-from sklearn.preprocessing import StandardScaler
 from sqlalchemy import delete, desc, select
 from sqlalchemy.orm import Session
 
@@ -53,11 +51,11 @@ def _extract_feature_matrix(
         k: v.get("source_column") for k, v in (dataset.inferred_mapping_json or {}).items()
     }
     norm_df, raw_dicts = build_normalized_dataframe(df_raw, mapping, default_id_prefix="TX")
-    if norm_df.height == 0:
+    if len(norm_df) == 0:
         raise ValueError("Selected dataset contains 0 rows.")
 
     due_col = _find_due_date_column(list(df_raw.columns))
-    rows = norm_df.to_dicts()
+    rows = norm_df.to_dict(orient="records")
 
     vendor_counts = Counter(
         (str(r.get("norm_vendor") or r.get("vendor_name") or r.get("vendor_id") or "unknown")).lower()
@@ -122,6 +120,93 @@ def _extract_feature_matrix(
     return meta_rows, np.array(model_vectors, dtype=float), interp_dicts
 
 
+def _c_factor(n: int) -> float:
+    """Average path length of unsuccessful search in a BST (Liu et al., 2008)."""
+    if n > 2:
+        return 2.0 * (math.log(n - 1.0) + 0.5772156649) - (2.0 * (n - 1.0)) / n
+    if n == 2:
+        return 1.0
+    return 0.0
+
+
+def _build_and_score_itree(
+    X_sub: np.ndarray,
+    X_eval: np.ndarray,
+    height_limit: int,
+    rng: np.random.Generator,
+) -> np.ndarray:
+    """Build one Isolation Tree on X_sub and return path lengths for every row in X_eval."""
+    lengths = np.zeros(X_eval.shape[0], dtype=float)
+
+    def _recurse(sub_pts: np.ndarray, eval_idx: np.ndarray, depth: int) -> None:
+        if eval_idx.size == 0:
+            return
+        n_sub = sub_pts.shape[0]
+        if depth >= height_limit or n_sub <= 1:
+            lengths[eval_idx] = float(depth) + _c_factor(n_sub)
+            return
+
+        ranges = np.ptp(sub_pts, axis=0)
+        valid_cols = np.flatnonzero(ranges > 1e-12)
+        if valid_cols.size == 0:
+            lengths[eval_idx] = float(depth) + _c_factor(n_sub)
+            return
+
+        col = int(valid_cols[int(rng.integers(0, valid_cols.size))])
+        col_vals = sub_pts[:, col]
+        min_v = float(np.min(col_vals))
+        max_v = float(np.max(col_vals))
+        if max_v <= min_v:
+            lengths[eval_idx] = float(depth) + _c_factor(n_sub)
+            return
+
+        split_val = float(rng.uniform(min_v, max_v))
+        sub_left_mask = col_vals < split_val
+        if sub_left_mask.all() or (~sub_left_mask).all():
+            lengths[eval_idx] = float(depth) + _c_factor(n_sub)
+            return
+
+        eval_left_mask = X_eval[eval_idx, col] < split_val
+        _recurse(sub_pts[sub_left_mask], eval_idx[eval_left_mask], depth + 1)
+        _recurse(sub_pts[~sub_left_mask], eval_idx[~eval_left_mask], depth + 1)
+
+    _recurse(X_sub, np.arange(X_eval.shape[0], dtype=int), 0)
+    return lengths
+
+
+def _run_numpy_isolation_forest(
+    X_scaled: np.ndarray,
+    contamination: float,
+    n_estimators: int = 200,
+    random_state: int = 42,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Pure-NumPy deterministic IsolationForest matching sklearn's predict/decision_function contract."""
+    n_rows = X_scaled.shape[0]
+    if n_rows == 0:
+        return np.array([], dtype=int), np.array([], dtype=float)
+    if n_rows == 1:
+        return np.array([1], dtype=int), np.array([0.0], dtype=float)
+
+    rng = np.random.default_rng(random_state)
+    max_samples = min(256, n_rows)
+    height_limit = max(1, math.ceil(math.log2(max(max_samples, 2))))
+    c_psi = max(_c_factor(max_samples), 1e-6)
+
+    total_paths = np.zeros(n_rows, dtype=float)
+    for _ in range(n_estimators):
+        sample_idx = rng.choice(n_rows, size=max_samples, replace=False)
+        total_paths += _build_and_score_itree(X_scaled[sample_idx], X_scaled, height_limit, rng)
+
+    avg_paths = total_paths / float(n_estimators)
+    s_vals = np.power(2.0, -avg_paths / c_psi)  # (0, 1], higher = more anomalous
+
+    contam = min(max(float(contamination), 1e-4), 0.5)
+    threshold = float(np.quantile(s_vals, 1.0 - contam))
+    raw_scores = threshold - s_vals  # lower (negative) = more anomalous, matching sklearn decision_function
+    preds = np.where(raw_scores < 0.0, -1, 1)
+    return preds, raw_scores
+
+
 def run_isolation_forest_anomalies(
     db: Session,
     audit: Audit,
@@ -132,16 +217,17 @@ def run_isolation_forest_anomalies(
     meta_rows, X_raw, interp_dicts = _extract_feature_matrix(dataset)
     n_rows = len(meta_rows)
 
-    scaler = StandardScaler()
-    X_scaled = scaler.fit_transform(X_raw)
+    means = np.mean(X_raw, axis=0)
+    stds = np.std(X_raw, axis=0)
+    stds = np.where(stds < 1e-12, 1.0, stds)
+    X_scaled = (X_raw - means) / stds
 
-    iso = IsolationForest(
-        n_estimators=200,
+    preds, raw_scores = _run_numpy_isolation_forest(
+        X_scaled,
         contamination=contamination,
+        n_estimators=200,
         random_state=42,
     )
-    preds = iso.fit_predict(X_scaled)
-    raw_scores = iso.decision_function(X_scaled)  # Lower = more anomalous
 
     min_s = float(np.min(raw_scores))
     max_s = float(np.max(raw_scores))

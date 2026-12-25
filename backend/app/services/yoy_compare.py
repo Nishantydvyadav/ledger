@@ -27,11 +27,11 @@ def _prepare_period_df(dataset: Dataset, group_by: Literal["vendor_name", "gl_ac
         k: v.get("source_column") for k, v in (dataset.inferred_mapping_json or {}).items()
     }
     norm_df, raw_dicts = build_normalized_dataframe(df_raw, mapping, default_id_prefix="TX")
-    if norm_df.height == 0:
+    if len(norm_df) == 0:
         raise ValueError(f"Dataset '{dataset.filename}' contains 0 rows.")
 
     gl_col = _find_gl_col(list(df_raw.columns))
-    rows = norm_df.to_dicts()
+    rows = norm_df.where(pd.notnull(norm_df), None).to_dict(orient="records")
     out: list[dict[str, Any]] = []
     for row, raw in zip(rows, raw_dicts):
         if group_by == "gl_account":

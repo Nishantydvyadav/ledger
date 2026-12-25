@@ -10,7 +10,6 @@ import uuid
 
 import duckdb
 import pandas as pd
-import polars as pl
 from sqlalchemy import asc, select
 from sqlalchemy.orm import Session
 
@@ -201,7 +200,7 @@ def execute_direct_extraction(
         file_path=str(dest_path),
         sha256_hash=sha256_hex,
         file_size_bytes=len(csv_bytes),
-        row_count=child_df.height,
+        row_count=int(len(child_df)),
         diagnostics_json=diagnostics,
         inferred_mapping_json=inferred,
         confirmed_mapping_json=confirmed_map,
@@ -222,7 +221,7 @@ def execute_direct_extraction(
                 "child_dataset_id": child_id,
                 "child_filename": filename,
                 "sha256_hash": sha256_hex,
-                "row_count": child_df.height,
+                "row_count": int(len(child_df)),
                 "criteria": payload.criteria.model_dump(),
             },
         )
@@ -232,7 +231,7 @@ def execute_direct_extraction(
 
     return {
         "preview_only": False,
-        "matched_rows": child_df.height,
+        "matched_rows": int(len(child_df)),
         "total_rows": dataset.row_count,
         "parent_dataset_id": dataset.id,
         "dataset": {
@@ -262,7 +261,7 @@ def execute_statistical_sampling(
     """Perform reproducible Random, Stratified, or Monetary Unit Sampling and log to audit_runs."""
     t0 = time.perf_counter()
     df = load_dataframe_from_path(dataset.file_path)
-    total_rows = df.height
+    total_rows = int(len(df))
     if total_rows == 0:
         raise ValueError("Cannot sample from an empty dataset.")
 
@@ -283,7 +282,7 @@ def execute_statistical_sampling(
     vendor_col = mapping.get("vendor_name") or mapping.get("vendor_id")
     date_col = mapping.get("date")
 
-    raw_dicts = [{k: _json_safe_value(v) for k, v in r.items()} for r in df.to_dicts()]
+    raw_dicts = [{k: _json_safe_value(v) for k, v in r.items()} for r in df.to_dict(orient="records")]
     amounts: list[float] = []
     tx_ids: list[str] = []
     for idx, row in enumerate(raw_dicts):

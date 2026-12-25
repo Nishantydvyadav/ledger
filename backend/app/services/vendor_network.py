@@ -62,7 +62,7 @@ def _extract_entities_dataframe(dataset: Dataset, entity_role: str) -> pd.DataFr
 
     records: list[dict[str, str]] = []
     seen_ids: set[str] = set()
-    for idx, row in enumerate(df.iter_rows(named=True)):
+    for idx, row in enumerate(df.where(pd.notnull(df), None).to_dict(orient="records")):
         raw_id = str(row.get(id_col) or "").strip() if id_col else ""
         raw_name = str(row.get(name_col) or "").strip() if name_col else ""
         ent_id = raw_id or raw_name or f"{entity_role[:3]}-{idx + 1}"

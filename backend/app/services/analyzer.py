@@ -7,7 +7,7 @@ from typing import Any
 import uuid
 
 import duckdb
-import polars as pl
+import pandas as pd
 from sqlalchemy import delete, insert, select
 from sqlalchemy.orm import Session
 
@@ -30,8 +30,8 @@ def compute_severity(risk_score: int) -> str:
 def _load_category_dataframe(
     datasets: list[Dataset],
     default_id_prefix: str,
-) -> tuple[pl.DataFrame, list[dict[str, Any]], list[str]]:
-    frames: list[pl.DataFrame] = []
+) -> tuple[pd.DataFrame, list[dict[str, Any]], list[str]]:
+    frames: list[pd.DataFrame] = []
     all_raw_dicts: list[dict[str, Any]] = []
     row_dataset_ids: list[str] = []
     offset = 0
@@ -46,15 +46,15 @@ def _load_category_dataframe(
             default_id_prefix=default_id_prefix,
             row_offset=offset,
         )
-        if norm_df.height > 0:
+        if len(norm_df) > 0:
             frames.append(norm_df)
             all_raw_dicts.extend(raw_dicts)
-            row_dataset_ids.extend([ds.id] * norm_df.height)
-            offset += norm_df.height
+            row_dataset_ids.extend([ds.id] * len(norm_df))
+            offset += len(norm_df)
     if not frames:
-        empty_df, _ = build_normalized_dataframe(pl.DataFrame(), {}, default_id_prefix=default_id_prefix)
+        empty_df, _ = build_normalized_dataframe(pd.DataFrame(), {}, default_id_prefix=default_id_prefix)
         return empty_df, [], []
-    combined = frames[0] if len(frames) == 1 else pl.concat(frames, how="vertical")
+    combined = frames[0] if len(frames) == 1 else pd.concat(frames, ignore_index=True)
     return combined, all_raw_dicts, row_dataset_ids
 
 
@@ -73,27 +73,23 @@ def run_audit_analysis(session: Session, audit: Audit, actor: str = "Lead Audito
     grn_datasets = [d for d in datasets if d.dataset_type == "grns"]
 
     tx_norm_df, raw_tx_dicts, row_dataset_ids = _load_category_dataframe(tx_datasets, default_id_prefix="TX")
-    if tx_norm_df.height == 0:
+    if len(tx_norm_df) == 0:
         raise ValueError("Uploaded transactions/invoices dataset(s) contain 0 rows.")
 
     params = dict(audit.config_json or {})
     gap_col = str(params.get("gap_sequence_column") or "invoice_no").strip()
     if gap_col and gap_col not in tx_norm_df.columns:
-        tx_norm_df = tx_norm_df.with_columns(
-            pl.Series(
-                "gap_seq_raw",
-                [str(r.get(gap_col)) if r.get(gap_col) is not None else "" for r in raw_tx_dicts],
-            )
-        )
+        tx_norm_df["gap_seq_raw"] = [
+            str(r.get(gap_col)) if r.get(gap_col) is not None else "" for r in raw_tx_dicts
+        ]
 
     conn = duckdb.connect(":memory:")
     try:
         register_norm_table(conn, "tx_norm", tx_norm_df)
-        import pandas as pd
 
         if "gap_seq_raw" in tx_norm_df.columns:
-            gap_pdf = tx_norm_df.select(["row_index", "gap_seq_raw"]).to_dict(as_series=False)
-            conn.register("_gap_seq_src", pd.DataFrame(gap_pdf))
+            gap_pdf = tx_norm_df[["row_index", "gap_seq_raw"]].copy()
+            conn.register("_gap_seq_src", gap_pdf)
             conn.execute(
                 """
                 ALTER TABLE tx_norm ADD COLUMN gap_seq_raw VARCHAR;
@@ -139,14 +135,14 @@ def run_audit_analysis(session: Session, audit: Audit, actor: str = "Lead Audito
         po_table_name: str | None = None
         if po_datasets:
             po_norm_df, _, _ = _load_category_dataframe(po_datasets, default_id_prefix="PO")
-            if po_norm_df.height > 0:
+            if len(po_norm_df) > 0:
                 register_norm_table(conn, "po_norm", po_norm_df)
                 po_table_name = "po_norm"
 
         grn_table_name: str | None = None
         if grn_datasets:
             grn_norm_df, _, _ = _load_category_dataframe(grn_datasets, default_id_prefix="GRN")
-            if grn_norm_df.height > 0:
+            if len(grn_norm_df) > 0:
                 register_norm_table(conn, "grn_norm", grn_norm_df)
                 grn_table_name = "grn_norm"
 
@@ -236,7 +232,7 @@ def run_audit_analysis(session: Session, audit: Audit, actor: str = "Lead Audito
     session.execute(delete(TransactionFinding).where(TransactionFinding.audit_id == audit.id))
 
     now = datetime.now(timezone.utc)
-    tx_rows = tx_norm_df.to_dicts()
+    tx_rows = tx_norm_df.where(pd.notnull(tx_norm_df), None).to_dict(orient="records")
     finding_payloads: list[dict[str, Any]] = []
 
     high_count = 0

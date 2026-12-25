@@ -350,7 +350,7 @@ def apply_transform_pipeline(
     dataset.file_path = str(dest_path)
     dataset.sha256_hash = sha256_hex
     dataset.file_size_bytes = len(csv_bytes)
-    dataset.row_count = new_df.height
+    dataset.row_count = int(len(new_df))
     dataset.diagnostics_json = diagnostics
     dataset.inferred_mapping_json = inferred
     dataset.confirmed_mapping_json = confirmed_map
@@ -375,7 +375,7 @@ def apply_transform_pipeline(
                 "step_count": len(payload.steps),
                 "steps": [s.model_dump() for s in payload.steps],
                 "sha256_hash": sha256_hex,
-                "row_count": new_df.height,
+                "row_count": int(len(new_df)),
             },
         )
     )
@@ -384,13 +384,13 @@ def apply_transform_pipeline(
 
     preview_rows = [
         {k: _json_safe_value(v) for k, v in row.items()}
-        for row in new_df.head(100).to_dicts()
+        for row in new_df.head(100).to_dict(orient="records")
     ]
     return {
         "preview_only": False,
         "columns": final_cols,
         "rows": preview_rows,
-        "row_count": new_df.height,
+        "row_count": int(len(new_df)),
         "transform_pipeline": dataset.transform_pipeline,
         "dataset": {
             "id": dataset.id,
@@ -578,7 +578,7 @@ def execute_cross_sheet_join(
         source_file_path=str(dest_path),
         sha256_hash=sha256_hex,
         file_size_bytes=len(csv_bytes),
-        row_count=joined_df.height,
+        row_count=int(len(joined_df)),
         diagnostics_json=diagnostics,
         inferred_mapping_json=inferred,
         confirmed_mapping_json=confirmed_map,

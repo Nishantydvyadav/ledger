@@ -5,7 +5,6 @@ from typing import Any
 
 import duckdb
 import pandas as pd
-import polars as pl
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -54,19 +53,14 @@ def _date_expr(col: str) -> str:
     """
 
 
-def _classify_column(df: pl.DataFrame, col: str) -> str:
+def _classify_column(df: pd.DataFrame, col: str) -> str:
     series = df[col]
-    dtype = series.dtype
-    if dtype in {
-        pl.Int8, pl.Int16, pl.Int32, pl.Int64,
-        pl.UInt8, pl.UInt16, pl.UInt32, pl.UInt64,
-        pl.Float32, pl.Float64, pl.Decimal,
-    }:
+    if pd.api.types.is_numeric_dtype(series) and not pd.api.types.is_bool_dtype(series):
         return "numeric"
-    if dtype in {pl.Date, pl.Datetime, pl.Time}:
+    if pd.api.types.is_datetime64_any_dtype(series):
         return "date"
 
-    non_null = [str(v).strip() for v in series.drop_nulls().head(100).to_list() if str(v).strip() != ""]
+    non_null = [str(v).strip() for v in series.dropna().head(100).tolist() if str(v).strip() != ""]
     if not non_null:
         return "text"
 
@@ -146,7 +140,7 @@ def compute_dataset_integrity(
     if not amount_col:
         amount_col = next((c for c in columns if col_types[c] == "numeric"), None)
 
-    pdf = pd.DataFrame({col: df[col].to_list() for col in columns}) if columns else pd.DataFrame()
+    pdf = df.copy() if columns else pd.DataFrame()
     conn = duckdb.connect(":memory:")
     try:
         conn.register("_raw_ds_src", pdf)
