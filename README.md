@@ -101,6 +101,7 @@ Import this GitHub repository into Vercel **twice** as two separate projects—o
   - `CORS_ORIGINS` = `https://<your-frontend-project>.vercel.app`
   - *(Optional)* `DATABASE_URL` = `postgresql://...` (if omitted, SQLite defaults to ephemeral `/tmp/ledgerpulse_data/ledgerpulse.db` on Vercel)
   - *(Optional)* `OPENAI_API_KEY`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`
+  - *(If redeploying after dependency updates)* Set `VERCEL_FORCE_NO_BUILD_CACHE` = `1` (or uncheck **Use existing Build Cache** on Redeploy) so Vercel clears previously cached Python wheels.
 
 ### 2. Frontend Vercel Project (`frontend`)
 - **Root Directory**: `frontend`

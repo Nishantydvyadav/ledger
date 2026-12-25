@@ -2,5 +2,10 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "rewrites": [
     { "source": "/(.*)", "destination": "/api/index.py" }
-  ]
+  ],
+  "functions": {
+    "api/index.py": {
+      "excludeFiles": "{tests/**,data/**,*.db,**/numpy/**/tests/**,**/pandas/tests/**,**/__pycache__/**,**/*.pyc}"
+    }
+  }
 }
