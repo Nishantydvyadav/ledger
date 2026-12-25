@@ -125,20 +125,32 @@ export const TriageDashboardPage: React.FC<Props> = ({ audit, onAuditUpdated, on
               Draft Management Letter
             </button>
           </Can>
-          <a
-            href={api.pdfExportUrl(audit.id)}
+          <button
+            type="button"
+            onClick={() =>
+              api.downloadFile(
+                api.pdfExportUrl(audit.id),
+                `LedgerPulse_WorkingPaper_${audit.financial_year.replace(/\s+/g, '_')}.pdf`,
+              )
+            }
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
           >
             <FileText className="h-3.5 w-3.5 text-red-600" />
             Export PDF Working Paper
-          </a>
-          <a
-            href={api.excelExportUrl(audit.id)}
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              api.downloadFile(
+                api.excelExportUrl(audit.id),
+                `LedgerPulse_WorkingPaper_${audit.financial_year.replace(/\s+/g, '_')}.xlsx`,
+              )
+            }
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
           >
             <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />
             Export Excel (6 Tabs)
-          </a>
+          </button>
           <Can roles={['AUDITOR']}>
             <button
               type="button"

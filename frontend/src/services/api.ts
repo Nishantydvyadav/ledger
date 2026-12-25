@@ -45,7 +45,12 @@ import type {
   YoyCompareResponse,
 } from '../types/audit';
 
-const API_BASE = '/api/v1';
+const rawApiUrl = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '');
+const API_BASE = rawApiUrl
+  ? rawApiUrl.endsWith('/api/v1')
+    ? rawApiUrl
+    : `${rawApiUrl}/api/v1`
+  : '/api/v1';
 const TOKEN_KEY = 'ledgerpulse_access_token';
 
 let unauthorizedHandler: (() => void) | null = null;
@@ -631,23 +636,38 @@ export const api = {
 
   exportBundleUrl: (auditId: string) => `${API_BASE}/audits/${auditId}/export-bundle`,
 
-  downloadExportBundle: async (auditId: string, fallbackName = 'LedgerPulse_WorkingPaperBundle.zip') => {
+  downloadFile: async (url: string, fallbackName: string) => {
     const token = getStoredToken();
-    const res = await fetch(`${API_BASE}/audits/${auditId}/export-bundle`, {
+    const res = await fetch(url, {
       credentials: 'include',
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
     if (!res.ok) {
-      throw new Error(`Bundle export failed (HTTP ${res.status})`);
+      let detail = `Download failed (HTTP ${res.status})`;
+      try {
+        const err = await res.json();
+        if (typeof err?.detail === 'string' && err.detail.trim()) {
+          detail = err.detail;
+        }
+      } catch {
+        // ignore non-JSON error body
+      }
+      throw new Error(detail);
     }
+    const cd = res.headers.get('Content-Disposition') || '';
+    const match = cd.match(/filename="?([^"]+)"?/i);
+    const filename = (match?.[1] || fallbackName).trim();
     const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
+    const objUrl = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    a.href = url;
-    a.download = fallbackName;
+    a.href = objUrl;
+    a.download = filename;
     document.body.appendChild(a);
     a.click();
     a.remove();
-    URL.revokeObjectURL(url);
+    URL.revokeObjectURL(objUrl);
   },
+
+  downloadExportBundle: async (auditId: string, fallbackName = 'LedgerPulse_WorkingPaperBundle.zip') =>
+    api.downloadFile(`${API_BASE}/audits/${auditId}/export-bundle`, fallbackName),
 };

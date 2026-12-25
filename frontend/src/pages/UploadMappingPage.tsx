@@ -274,26 +274,7 @@ export const UploadMappingPage: React.FC<Props> = ({ audit, onAuditUpdated, onAn
     if (!audit) return;
     setError(null);
     try {
-      const resp = await fetch(api.downloadDatasetUrl(audit.id, ds.id));
-      if (!resp.ok) {
-        let msg = `Unable to download "${ds.filename}" (HTTP ${resp.status}).`;
-        try {
-          const payload = await resp.json();
-          if (payload.detail) msg = payload.detail;
-        } catch {
-          // ignore
-        }
-        throw new Error(msg);
-      }
-      const blob = await resp.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = ds.filename;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
+      await api.downloadFile(api.downloadDatasetUrl(audit.id, ds.id), ds.filename);
     } catch (err) {
       setError(err instanceof Error ? err.message : `Raw file bytes for "${ds.filename}" are unavailable.`);
     }

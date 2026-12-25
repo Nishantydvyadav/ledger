@@ -23,8 +23,12 @@ async def lifespan(app: FastAPI):
     with session_maker() as db:
         seed_demo_auth_accounts(db)
     sample_dir = Path(__file__).resolve().parent.parent.parent / "sample_data"
-    if not (sample_dir / "transactions.csv").exists():
-        write_sample_data_files(sample_dir)
+    try:
+        if not (sample_dir / "transactions.csv").exists():
+            write_sample_data_files(sample_dir)
+    except OSError:
+        # Read-only deployment filesystem (e.g., Vercel serverless): demo generator uses in-memory CSV bytes
+        pass
     yield
 
 
@@ -37,7 +41,7 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.cors_origins,
+    allow_origins=settings.effective_cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -46,6 +50,11 @@ app.add_middleware(
 app.include_router(auth_router)
 app.include_router(client_router)
 app.include_router(router)
+
+
+@app.get("/")
+async def root_status() -> dict[str, str]:
+    return {"status": "ok", "service": f"{settings.app_name} API", "version": settings.app_version}
 
 
 @app.exception_handler(Exception)

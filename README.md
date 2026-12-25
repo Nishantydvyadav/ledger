@@ -84,3 +84,29 @@ backend\.venv\Scripts\pytest.exe backend/tests/test_engine.py -v
 Set-Location frontend
 npm run build
 ```
+
+---
+
+## Deploying on Vercel (2 Linked Projects)
+
+Import this GitHub repository into Vercel **twice** as two separate projects—one for `backend/` and one for `frontend/`—and link them via environment variables:
+
+### 1. Backend Vercel Project (`backend`)
+- **Root Directory**: `backend`
+- **Framework Preset**: `Other` (uses `backend/vercel.json` + `backend/api/index.py`)
+- **Environment Variables**:
+  - `ENV` = `production`
+  - `JWT_SECRET_KEY` = `<long-random-secret>`
+  - `FRONTEND_URL` = `https://<your-frontend-project>.vercel.app`
+  - `CORS_ORIGINS` = `https://<your-frontend-project>.vercel.app`
+  - *(Optional)* `DATABASE_URL` = `postgresql://...` (if omitted, SQLite defaults to ephemeral `/tmp/ledgerpulse_data/ledgerpulse.db` on Vercel)
+  - *(Optional)* `OPENAI_API_KEY`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`
+
+### 2. Frontend Vercel Project (`frontend`)
+- **Root Directory**: `frontend`
+- **Framework Preset**: `Vite` (uses `frontend/vercel.json`, Build: `npm run build`, Output: `dist`)
+- **Environment Variables**:
+  - `VITE_API_URL` = `https://<your-backend-project>.vercel.app`
+
+> **Deployment Order**: Deploy the **Backend** project first, copy its `.vercel.app` URL into the Frontend project's `VITE_API_URL`, deploy the **Frontend** project, then set `FRONTEND_URL` and `CORS_ORIGINS` on the Backend project to the Frontend's `.vercel.app` URL and redeploy the Backend.
+

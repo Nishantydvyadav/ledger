@@ -343,20 +343,32 @@ export const ClientPortalPage: React.FC = () => {
               <div className="flex flex-wrap items-center gap-2.5">
                 {selectedAudit.shared_with_client ? (
                   <>
-                    <a
-                      href={api.pdfExportUrl(selectedAudit.id)}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        api.downloadFile(
+                          api.pdfExportUrl(selectedAudit.id),
+                          `LedgerPulse_WorkingPaper_${selectedAudit.financial_year.replace(/\s+/g, '_')}.pdf`,
+                        )
+                      }
                       className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
                     >
                       <FileText className="h-3.5 w-3.5 text-red-600" />
                       Download PDF Working Paper
-                    </a>
-                    <a
-                      href={api.excelExportUrl(selectedAudit.id)}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        api.downloadFile(
+                          api.excelExportUrl(selectedAudit.id),
+                          `LedgerPulse_WorkingPaper_${selectedAudit.financial_year.replace(/\s+/g, '_')}.xlsx`,
+                        )
+                      }
                       className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800"
                     >
                       <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-400" />
                       Download Excel Working Paper
-                    </a>
+                    </button>
                   </>
                 ) : (
                   <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
@@ -495,13 +507,14 @@ export const ClientPortalPage: React.FC = () => {
                                   />
                                 </label>
                                 )}
-                                <a
-                                  href={api.downloadDatasetUrl(selectedAudit.id, ds.id)}
+                                <button
+                                  type="button"
+                                  onClick={() => api.downloadFile(api.downloadDatasetUrl(selectedAudit.id, ds.id), ds.filename)}
                                   className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
                                 >
                                   <Download className="h-3 w-3" />
                                   Download
-                                </a>
+                                </button>
                               </div>
                             </div>
                           ))}
@@ -713,7 +726,7 @@ export const ClientPortalPage: React.FC = () => {
           dataset={previewDataset}
           onClose={() => setPreviewDataset(null)}
           onDownload={(ds) => {
-            window.open(api.downloadDatasetUrl(selectedAudit.id, ds.id), '_blank');
+            api.downloadFile(api.downloadDatasetUrl(selectedAudit.id, ds.id), ds.filename);
           }}
         />
       )}

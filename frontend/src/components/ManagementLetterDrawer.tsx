@@ -170,13 +170,19 @@ export const ManagementLetterDrawer: React.FC<Props> = ({ auditId, auditName, op
                 <Save className="h-3.5 w-3.5 text-emerald-600" />
                 {saving ? 'Saving...' : 'Save Edits'}
               </button>
-              <a
-                href={api.managementLetterPdfUrl(auditId, active.id)}
+              <button
+                type="button"
+                onClick={() =>
+                  api.downloadFile(
+                    api.managementLetterPdfUrl(auditId, active.id),
+                    'LedgerPulse_ManagementLetter.pdf',
+                  )
+                }
                 className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
               >
                 <Download className="h-3.5 w-3.5 text-sky-400" />
                 Export PDF
-              </a>
+              </button>
               <button
                 type="button"
                 onClick={() => window.print()}

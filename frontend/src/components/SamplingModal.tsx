@@ -237,13 +237,19 @@ export const SamplingModal: React.FC<Props> = ({ auditId, dataset, onClose, onSa
                     Run ID: {result.run_id.slice(0, 8)}...
                   </span>
                 </div>
-                <a
-                  href={api.sampleCsvExportUrl(auditId, result.run_id)}
+                <button
+                  type="button"
+                  onClick={() =>
+                    api.downloadFile(
+                      api.sampleCsvExportUrl(auditId, result.run_id),
+                      `LedgerPulse_sample_seed_${result.random_seed}.csv`,
+                    )
+                  }
                   className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-sky-700"
                 >
                   <Download className="h-3.5 w-3.5" />
                   Export Sample Schedule (CSV)
-                </a>
+                </button>
               </div>
 
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">

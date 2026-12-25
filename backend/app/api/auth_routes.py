@@ -104,7 +104,8 @@ def register_account(
         value=token,
         max_age=expires_in,
         httponly=True,
-        samesite="lax",
+        secure=settings.is_https_cookie,
+        samesite="none" if settings.is_https_cookie else "lax",
         path="/",
     )
     return AuthTokenResponse(
@@ -173,7 +174,8 @@ def login_account(
         value=token,
         max_age=expires_in,
         httponly=True,
-        samesite="lax",
+        secure=settings.is_https_cookie,
+        samesite="none" if settings.is_https_cookie else "lax",
         path="/",
     )
     log_auth_event(
@@ -223,7 +225,12 @@ def logout_account(
         except HTTPException:
             pass
 
-    response.delete_cookie(key=AUTH_COOKIE_NAME, path="/")
+    response.delete_cookie(
+        key=AUTH_COOKIE_NAME,
+        path="/",
+        secure=settings.is_https_cookie,
+        samesite="none" if settings.is_https_cookie else "lax",
+    )
     return {"logged_out": True}
 
 
