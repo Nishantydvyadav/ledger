@@ -1,4 +1,4 @@
-import OpenAI from "openai";
+import { OpenAI } from "openai";
 import { settings } from "../core/config.js";
 import type { DatasetRecord } from "../core/rbac.js";
 import { DuckDbSession } from "../db/duckdb.js";

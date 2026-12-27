@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import OpenAI from "openai";
+import { OpenAI } from "openai";
 import { settings } from "../core/config.js";
 import type { AuditRecord } from "../core/rbac.js";
 import { db, parseJsonCol, toIsoStr } from "../db/client.js";

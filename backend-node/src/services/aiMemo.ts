@@ -1,4 +1,4 @@
-import OpenAI from "openai";
+import { OpenAI } from "openai";
 import { settings } from "../core/config.js";
 import type { AuditRecord, DatasetRecord } from "../core/rbac.js";
 
