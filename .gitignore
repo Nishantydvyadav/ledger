@@ -2,7 +2,8 @@
 .env
 .env.*
 !.env.example
-!backend/.env.example
+!backend-node/.env.example
+!frontend/.env.example
 
 # Python
 .venv/
@@ -21,8 +22,7 @@ __pycache__/
 *.sqlite
 *.sqlite3
 *.sqlite-journal
-backend/data/
-backend/app/data/
+backend-node/data/
 uploads/
 
 # Node & Frontend Builds

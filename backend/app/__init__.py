@@ -1,1 +1,0 @@
-"""LedgerPulse Backend Application."""

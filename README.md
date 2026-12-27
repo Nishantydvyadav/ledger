@@ -2,14 +2,14 @@
 
 > *"LedgerPulse turns 100% of the ledger into an explainable population of audit exceptions, so auditors spend less time searching and more time exercising professional judgment."*
 
-LedgerPulse is a full-stack Computer-Assisted Audit Techniques (CAATs), Three-Way Reconciliation, and Audit Governance workspace built with **FastAPI**, **DuckDB**, **SQLAlchemy**, **scikit-learn**, and **React 18 + TypeScript + Tailwind CSS**. Every analytical flag is deterministic, reproducible, and cryptographically traceable via SHA-256 checksums.
+LedgerPulse is a full-stack Computer-Assisted Audit Techniques (CAATs), Three-Way Reconciliation, and Audit Governance workspace built with **Node.js (Express + TypeScript)**, **DuckDB**, **PostgreSQL / SQLite**, and **React 18 + TypeScript + Tailwind CSS**. Every analytical flag is deterministic, reproducible, and cryptographically traceable via SHA-256 checksums.
 
 ---
 
 ## Tech Stack
 
 - **Frontend (`frontend/`)**: React 18, TypeScript, Vite, Tailwind CSS, TanStack Table + Virtualizer, Recharts, Lucide Icons.
-- **Backend (`backend/`)**: FastAPI, Pydantic v2, SQLAlchemy 2.0 + SQLite (or PostgreSQL), DuckDB (vectorized OLAP engine), Polars & Pandas, scikit-learn (`IsolationForest`), ReportLab (PDF), OpenPyXL (formula-driven Excel), PyJWT, Passlib/bcrypt, PyOTP + QRCode.
+- **Backend (`backend-node/`)**: Node.js, Express, TypeScript, `@duckdb/node-api` (vectorized OLAP engine), `better-sqlite3` / `pg` (SQLite or PostgreSQL), `exceljs` (formula-driven Excel), `pdfkit` (PDF), `archiver` (ZIP), `jsonwebtoken`, `bcryptjs`, `otplib` + `qrcode`, `zod`.
 - **AI Layer (Optional)**: OpenAI / Ollama compatible endpoint (`OPENAI_API_KEY` / `OPENAI_BASE_URL`) with deterministic template and keyword fallbacks when running offline.
 
 ---
@@ -45,24 +45,15 @@ LedgerPulse is a full-stack Computer-Assisted Audit Techniques (CAATs), Three-Wa
 
 ## Local Setup & Running
 
-### 1. Backend Setup (FastAPI + DuckDB)
+### 1. Backend Setup (Node.js + TypeScript — `backend-node/`)
 ```powershell
-python -m venv backend\.venv
-backend\.venv\Scripts\python.exe -m pip install -r backend\requirements-dev.txt
+Set-Location backend-node
+npm install
+npm run seed   # Optional: initializes & seeds demo accounts and 4 sample audits
+npm run dev    # Starts API on http://127.0.0.1:8000 (matches Vite proxy)
 ```
 
-Optional environment configuration: copy `backend\.env.example` to `backend\.env` to configure `DATABASE_URL` (PostgreSQL recommended in production, SQLite fallback locally), `JWT_SECRET_KEY`, `OPENAI_API_KEY`, or SMTP settings for password reset emails.
-
-Initialize & seed the database explicitly (optional — also runs automatically on first boot):
-```powershell
-Set-Location backend
-.\.venv\Scripts\python.exe -m app.seed
-```
-
-Start the backend server:
-```powershell
-backend\.venv\Scripts\uvicorn.exe app.main:app --app-dir backend --reload --host 127.0.0.1 --port 8000
-```
+Optional environment configuration: copy `backend-node\.env.example` to `backend-node\.env` to configure `DATABASE_URL` (PostgreSQL recommended in production, SQLite fallback locally), `JWT_SECRET_KEY`, `OPENAI_API_KEY`, or SMTP settings for password reset emails.
 
 ### 2. Frontend Setup (React + Vite)
 ```powershell
@@ -83,8 +74,11 @@ Open **`http://localhost:5173`** in your browser.
 ## Running Tests & Production Build
 
 ```powershell
-# Backend unit & RBAC test suite
-backend\.venv\Scripts\pytest.exe backend/tests/test_engine.py -v
+# Node.js backend typecheck, test suite & production build
+Set-Location backend-node
+npm run typecheck
+npm test
+npm run build
 
 # Frontend TypeScript & Vite production build
 Set-Location frontend
@@ -95,25 +89,24 @@ npm run build
 
 ## Deploying on Vercel (2 Linked Projects)
 
-Import this GitHub repository into Vercel **twice** as two separate projects—one for `backend/` and one for `frontend/`—and link them via environment variables:
+Import this GitHub repository into Vercel **twice** as two separate projects—one for `backend-node/` and one for `frontend/`—and link them via environment variables:
 
-### 1. Backend Vercel Project (`backend`)
-- **Root Directory**: `backend`
-- **Framework Preset**: `Other` (uses `backend/vercel.json` + `backend/api/index.py`)
+### 1. Backend Vercel Project (`backend-node`)
+- **Root Directory**: `backend-node`
+- **Framework Preset**: `Other` (uses `backend-node/vercel.json` + `backend-node/api/index.js`, `Build Command: npm run build`)
 - **Environment Variables**:
   - `ENV` = `production`
   - `JWT_SECRET_KEY` = `<long-random-secret>`
   - `FRONTEND_URL` = `https://<your-frontend-project>.vercel.app`
   - `CORS_ORIGINS` = `https://<your-frontend-project>.vercel.app`
-  - *(Optional)* `DATABASE_URL` = `postgresql://...` (if omitted, SQLite defaults to ephemeral `/tmp/ledgerpulse_data/ledgerpulse.db` on Vercel)
-  - *(Optional)* `OPENAI_API_KEY`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`
-  - *(If redeploying after dependency updates)* Set `VERCEL_FORCE_NO_BUILD_CACHE` = `1` (or uncheck **Use existing Build Cache** on Redeploy) so Vercel clears previously cached Python wheels.
+  - `DATABASE_URL` = `postgresql://postgres:<url-encoded-password>@db.<project>.supabase.co:5432/postgres?sslmode=require` *(recommended for persistence; if omitted, SQLite defaults to ephemeral `/tmp/ledgerpulse_data/ledgerpulse.db` on Vercel)*
+  - *(Optional)* `OPENAI_API_KEY`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, `SMTP_FROM_NAME`, `SMTP_USE_TLS`
 
 ### 2. Frontend Vercel Project (`frontend`)
 - **Root Directory**: `frontend`
 - **Framework Preset**: `Vite` (uses `frontend/vercel.json`, Build: `npm run build`, Output: `dist`)
 - **Environment Variables**:
-  - `VITE_API_URL` = `https://<your-backend-project>.vercel.app`
+  - `VITE_API_URL` = `https://<your-backend-project>.vercel.app` *(required so `/api/v1/*` requests target the Backend Vercel URL instead of returning `405` on the Frontend domain)*
 
-> **Deployment Order**: Deploy the **Backend** project first, copy its `.vercel.app` URL into the Frontend project's `VITE_API_URL`, deploy the **Frontend** project, then set `FRONTEND_URL` and `CORS_ORIGINS` on the Backend project to the Frontend's `.vercel.app` URL and redeploy the Backend.
+> **Deployment Order**: Deploy the **Backend** (`backend-node`) project first, copy its `.vercel.app` URL into the Frontend project's `VITE_API_URL`, deploy the **Frontend** project, then set `FRONTEND_URL` and `CORS_ORIGINS` on the Backend project to the Frontend's `.vercel.app` URL and redeploy the Backend.
 
