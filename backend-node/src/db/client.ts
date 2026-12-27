@@ -69,22 +69,21 @@ export function createDbClient(databaseUrl: string): DbClient {
     if (filePath !== ":memory:") {
       fs.mkdirSync(path.dirname(filePath), { recursive: true });
     }
-    const BetterSqlite3 = require("better-sqlite3") as typeof import("better-sqlite3");
-    const sqlite = new BetterSqlite3(filePath);
-    sqlite.pragma("journal_mode = WAL");
-    sqlite.pragma("foreign_keys = ON");
+    const { DatabaseSync } = require("node:sqlite");
+    const sqlite = new DatabaseSync(filePath);
+    sqlite.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
 
     const exec: DbClient = {
       dialect: "sqlite",
       async queryAll<T = Record<string, any>>(sql: string, params: any[] = []): Promise<T[]> {
         const stmt = sqlite.prepare(sql);
         const rows = stmt.all(...params.map(normalizeSqliteParam));
-        return rows as T[];
+        return rows.map((r: any) => ({ ...r }) as T);
       },
       async queryOne<T = Record<string, any>>(sql: string, params: any[] = []): Promise<T | null> {
         const stmt = sqlite.prepare(sql);
         const row = stmt.get(...params.map(normalizeSqliteParam));
-        return (row as T | undefined) ?? null;
+        return row ? ({ ...row } as T) : null;
       },
       async execute(sql: string, params: any[] = []): Promise<{ rowCount: number }> {
         const cleaned = sql.trim();
@@ -94,7 +93,7 @@ export function createDbClient(databaseUrl: string): DbClient {
         }
         const stmt = sqlite.prepare(sql);
         const info = stmt.run(...params.map(normalizeSqliteParam));
-        return { rowCount: info.changes };
+        return { rowCount: Number(info.changes ?? 0) };
       },
       async transaction<T>(fn: (tx: QueryExecutor) => Promise<T>): Promise<T> {
         sqlite.exec("BEGIN");

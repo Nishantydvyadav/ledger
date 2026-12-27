@@ -9,7 +9,7 @@ LedgerPulse is a full-stack Computer-Assisted Audit Techniques (CAATs), Three-Wa
 ## Tech Stack
 
 - **Frontend (`frontend/`)**: React 18, TypeScript, Vite, Tailwind CSS, TanStack Table + Virtualizer, Recharts, Lucide Icons.
-- **Backend (`backend-node/`)**: Node.js, Express, TypeScript, `@duckdb/node-api` (vectorized OLAP engine), `better-sqlite3` / `pg` (SQLite or PostgreSQL), `exceljs` (formula-driven Excel), `pdfkit` (PDF), `archiver` (ZIP), `jsonwebtoken`, `bcryptjs`, `otplib` + `qrcode`, `zod`.
+- **Backend (`backend-node/`)**: Node.js, Express, TypeScript, `@duckdb/node-api` (vectorized OLAP engine), `node:sqlite` / `pg` (SQLite or PostgreSQL), `exceljs` (formula-driven Excel), `pdfkit` (PDF), `archiver` (ZIP), `jsonwebtoken`, `bcryptjs`, `otplib` + `qrcode`, `zod`.
 - **AI Layer (Optional)**: OpenAI / Ollama compatible endpoint (`OPENAI_API_KEY` / `OPENAI_BASE_URL`) with deterministic template and keyword fallbacks when running offline.
 
 ---

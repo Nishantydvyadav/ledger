@@ -4,6 +4,9 @@
   "description": "LedgerPulse CAATs & Three-Way Audit Reconciliation Engine (Node.js / Express / TypeScript / DuckDB)",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": "22.x"
+  },
   "main": "dist/server.js",
   "scripts": {
     "dev": "tsx watch src/server.ts",
@@ -18,7 +21,6 @@
     "@duckdb/node-api": "^1.2.1-alpha.17",
     "archiver": "^7.0.1",
     "bcryptjs": "^2.4.3",
-    "better-sqlite3": "^11.8.1",
     "chardet": "^2.0.0",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
@@ -40,7 +42,6 @@
   "devDependencies": {
     "@types/archiver": "^6.0.3",
     "@types/bcryptjs": "^2.4.6",
-    "@types/better-sqlite3": "^7.6.13",
     "@types/cookie-parser": "^1.4.8",
     "@types/cors": "^2.8.17",
     "@types/express": "^5.0.0",
